@@ -64,11 +64,22 @@ CGFloat text(NSString *value, CGFloat x, CGFloat centerY, CGFloat size, NSFontWe
 
 void symbol(NSString *name, CGFloat x, CGFloat y, CGFloat size, NSColor *color,
             NSFontWeight weight = NSFontWeightMedium) {
-    NSImage *base = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
-    NSImageSymbolConfiguration *spec = [NSImageSymbolConfiguration configurationWithPointSize:size weight:weight];
-    spec = [spec configurationByApplyingConfiguration:
-            [NSImageSymbolConfiguration configurationWithPaletteColors:@[color]]];
-    NSImage *image = [base imageWithSymbolConfiguration:spec];
+    // Keep the configured glyphs between refreshes. Resolving their vector layers
+    // repeatedly is substantially more expensive than drawing the sparklines.
+    static NSCache<NSArray *, NSImage *> *cache = [NSCache new];
+    NSArray *key = @[name, @(size), @(weight), color, NSAppearance.currentDrawingAppearance.name];
+    NSImage *image = [cache objectForKey:key];
+    if (!image) {
+        NSImage *base = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
+        if (!base) return;
+        NSImageSymbolConfiguration *spec = [NSImageSymbolConfiguration configurationWithPointSize:size weight:weight];
+        spec = [spec configurationByApplyingConfiguration:
+                [NSImageSymbolConfiguration configurationWithPaletteColors:@[color]]];
+        image = [base imageWithSymbolConfiguration:spec];
+        if (!image) return;
+        cache.countLimit = 64;
+        [cache setObject:image forKey:key];
+    }
     [image drawInRect:NSMakeRect(round((x - image.size.width / 2) * 2) / 2,
                                  round((y - image.size.height / 2) * 2) / 2, image.size.width, image.size.height)
              fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
@@ -98,6 +109,10 @@ NSString *uptime(double seconds) {
     return [NSString stringWithFormat:@"%ldd %ldh %ldm", m / 1440, m / 60 % 24, m % 60];
 }
 
+double chartScale(const pulse::History::Window &window, bool cpu) {
+    return cpu ? std::max(.25, std::ceil(window.peak * 4) / 4) : 1;
+}
+
 void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color, bool cpu) {
     for (int i = 0; i <= 3; ++i) {
         [alpha(ink(), .085) setFill];
@@ -108,7 +123,7 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
     if (data.empty()) return;
     const double span = std::max(.001, data.back().time - data.front().time);
     // CPU zooms to the nearest quarter scale. RAM always spans 0 to 100%.
-    const double scale = cpu ? std::max(.25, std::ceil(window.peak * 4) / 4) : 1;
+    const double scale = chartScale(window, cpu);
     NSBezierPath *line = [NSBezierPath bezierPath];
     NSPoint last = NSZeroPoint;
     for (const auto &p : data) {
@@ -212,11 +227,19 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
     _reading = _series.points.empty() ? @"—" : percent(_series.points.back().value);
     _subtitle = @"Waiting for data";
     if (self.cpu && !_series.points.empty()) {
-        _subtitle = [NSString stringWithFormat:@"%@ avg  ·  %ld min", percent(_series.average), span / 60];
+        NSInteger elapsed = std::lround(_series.duration);
+        NSString *duration = elapsed >= span ? [NSString stringWithFormat:@"%ld min", span / 60] :
+                            elapsed >= 60 ? [NSString stringWithFormat:@"%ldm %lds", elapsed / 60, elapsed % 60] :
+                            [NSString stringWithFormat:@"%ld sec", elapsed];
+        _subtitle = elapsed ? [NSString stringWithFormat:@"%@ avg  ·  %@", percent(_series.average), duration]
+                            : @"Collecting history";
     } else if (!self.cpu && mem) {
         _subtitle = [NSString stringWithFormat:@"%.1f of %.0f GB", mem->usedBytes / 1073741824.0,
                      mem->totalBytes / 1073741824.0];
     }
+    NSString *hint = [NSString stringWithFormat:@"Graph scale 0–%@. Click for %@.",
+                      percent(chartScale(_series, self.cpu)), self.cpu ? @"per-core usage" : @"memory details"];
+    if (![self.toolTip isEqual:hint]) self.toolTip = hint;
     self.accessibilityValue = [NSString stringWithFormat:@"%@, %@", _reading, _subtitle];
     self.needsDisplay = YES;
 }
@@ -229,7 +252,11 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
     symbol(self.active ? @"chevron.up" : @"chevron.down", cardWidth - 20, 23,
            10, self.active || self.hovered ? accent : subtle(), NSFontWeightSemibold);
     text(_reading, 14, 53, 30, NSFontWeightSemibold, ink());
-    text(_subtitle, 15, 78, 12, NSFontWeightRegular, subtle());
+    NSString *subtitle = _subtitle;
+    if (self.cpu && self.hovered && !_series.points.empty()) {
+        subtitle = [NSString stringWithFormat:@"Graph scale 0–%@", percent(chartScale(_series, self.cpu))];
+    }
+    text(subtitle, 15, 78, 12, NSFontWeightRegular, subtle());
     drawGraph(_series, NSMakeRect(15, 97, cardWidth - 30, 37), accent, self.cpu);
 }
 @end
@@ -242,13 +269,15 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
     pulse::SystemSample _system;
     pulse::ResourceSample _resources;
     Detail _detail;
-    double _peak;
     NSString *_storage, *_download, *_upload, *_battery, *_thermal, *_time;
 }
 
 - (BOOL)isFlipped { return YES; }
 
 - (void)update:(const pulse::Metrics &)metrics detail:(Detail)detail {
+    NSString *previousStorage = _storage, *previousBattery = _battery, *previousThermal = _thermal;
+    NSString *previousTime = _time;
+    BOOL charging = _system.battery && _system.battery->isCharging;
     _detail = detail;
     _system = metrics.system;
     _resources = metrics.resources;
@@ -287,7 +316,13 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
     } else {
         self.accessibilityLabel = @"Memory details unavailable";
     }
-    self.needsDisplay = YES;
+    if (detail == Detail::none && [previousStorage isEqual:_storage] && [previousTime isEqual:_time]
+        && [previousThermal isEqual:_thermal] && [previousBattery isEqual:_battery]
+        && charging == (_system.battery && _system.battery->isCharging)) {
+        [self setNeedsDisplayInRect:NSMakeRect(107, storageHeight + 1, inner - 120, rowHeight - 2)];
+    } else {
+        self.needsDisplay = YES;
+    }
 }
 
 - (void)drawCores {
@@ -345,6 +380,14 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
         fill(NSMakeRect(16, y, inner - 32, .5), 0, alpha(ink(), .14));
     };
 
+    CGFloat y = storageHeight + rowHeight / 2;
+    const CGFloat up = value(y, _upload);
+    symbol(@"arrow.up", end - up - 10, y, 11, purple(), NSFontWeightBold);
+    const CGFloat downX = end - up - 34;
+    const CGFloat down = text(_download, downX, y, 13, NSFontWeightRegular, ink(), true);
+    symbol(@"arrow.down", downX - down - 10, y, 11, blue(), NSFontWeightBold);
+    if (NSContainsRect(NSMakeRect(102, storageHeight, inner - 102, rowHeight), dirty)) return;
+
     NSColor *orange = rgb(dark() ? 0xFFAD57 : 0xEB8524);
     label(23, @"internaldrive", orange, @"Storage");
     value(23, _storage);
@@ -353,17 +396,8 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
         double used = 1.0 - double(disk->availableBytes) / disk->totalBytes;
         fill(NSMakeRect(16, 42, (inner - 32) * used, 6), 3, orange);
     }
-
-    CGFloat y = storageHeight;
-    separator(y);
-    y += rowHeight / 2;
+    separator(storageHeight);
     label(y, @"network", NSColor.systemTealColor, @"Network");
-    const CGFloat up = value(y, _upload);
-    symbol(@"arrow.up", end - up - 10, y, 11, purple(), NSFontWeightBold);
-    const CGFloat downX = end - up - 34;
-    const CGFloat down = text(_download, downX, y, 13, NSFontWeightRegular, ink(), true);
-    symbol(@"arrow.down", downX - down - 10, y, 11, blue(), NSFontWeightBold);
-
     if (const auto &b = _system.battery) {
         separator(y + rowHeight / 2);
         y += rowHeight;
@@ -444,9 +478,12 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
 }
 
 - (void)drawRect:(NSRect)dirty {
+    if (NSMinY(dirty) >= 172) return;
+    [rounded(self.bounds, 20) addClip];
     NSGradient *wash = [[NSGradient alloc] initWithStartingColor:alpha(blue(), dark() ? .075 : .06)
                                                    endingColor:alpha(blue(), 0)];
     [wash drawInRect:NSMakeRect(0, 0, width, 172) angle:90];
+    if (NSMinY(dirty) >= cardsY) return;
     [_icon drawInRect:NSMakeRect(12, 10, 48, 48) fromRect:NSZeroRect
             operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
     text(@"Pulse", 64, 24, 18, NSFontWeightBold, ink());
@@ -462,7 +499,13 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
 - (void)redraw {
     const auto &system = _metrics.system;
     NSString *name = system.chipName.empty() ? @"Mac" : @(system.chipName.c_str());
-    _chip = [NSString stringWithFormat:@"%@  ·  %lu cores", name, NSProcessInfo.processInfo.activeProcessorCount];
+    const auto count = _metrics.resources.coreFractions.size();
+    NSString *chip = [NSString stringWithFormat:@"%@  ·  %lu cores", name,
+                      count ? count : NSProcessInfo.processInfo.activeProcessorCount];
+    if (![_chip isEqual:chip]) {
+        _chip = chip;
+        self.needsDisplay = YES;
+    }
     _cpu.active = _detail == Detail::cpu;
     _ram.active = _detail == Detail::ram;
     [_cpu update:_metrics span:_span];
@@ -480,7 +523,6 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
         if (self.onResize) self.onResize(size);
         else [self setFrameSize:size];
     }
-    self.needsDisplay = YES;
 }
 
 - (void)toggleDetails:(UsageCard *)sender {

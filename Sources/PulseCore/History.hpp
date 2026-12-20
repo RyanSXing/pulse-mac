@@ -16,6 +16,7 @@ public:
         std::vector<Point> points;
         double average = 0;
         double peak = 0;
+        double duration = 0;
     };
 
     void record(double time, std::optional<double> value) {
@@ -30,21 +31,22 @@ public:
 
     Window last(double seconds) const {
         Window window;
-        if (samples.empty()) return window;
+        if (samples.empty() || seconds <= 0) return window;
         const double start = samples.back().time - seconds;
         auto it = std::lower_bound(samples.begin(), samples.end(), start,
                                    [](Point point, double t) { return point.time < t; });
-        double weighted = 0, duration = 0;
+        double weighted = 0;
+        window.points.reserve(samples.end() - it);
         for (; it != samples.end(); ++it) {
             window.points.push_back(*it);
             window.peak = std::max(window.peak, it->value);
             if (it != samples.begin()) {
                 const double elapsed = it->time - std::max(start, (it - 1)->time);
                 weighted += elapsed * it->value;
-                duration += elapsed;
+                window.duration += elapsed;
             }
         }
-        window.average = duration ? weighted / duration : samples.back().value;
+        window.average = window.duration ? weighted / window.duration : samples.back().value;
         return window;
     }
 
