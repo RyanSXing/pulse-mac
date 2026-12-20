@@ -25,7 +25,8 @@ public:
             samples.clear();
         }
         if (!value) return;
-        samples.push_back({time, std::clamp(*value, 0.0, 1.0)});
+        // Store the sampler's native unit (fraction, degrees Celsius, or RPM).
+        samples.push_back({time, *value});
         while (samples.size() > 1 && samples[1].time <= time - 300) samples.pop_front();
     }
 

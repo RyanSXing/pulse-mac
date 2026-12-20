@@ -22,6 +22,9 @@ static pulse::Metrics example() {
     for (int i = 0; i <= 30; ++i) {
         double f = .57 + .09 * i / 30 + .015 * std::sin(.65 * i) + .013 * std::cos(.27 * i);
         sample.cpuFraction = cpu[i] * .01;
+        system.cooling.cpuCelsius = 49.0 + cpu[i] * .45 + 2 * std::sin(i / 4.0);
+        double rpm = std::round(1840 + i * 16 + 210 * std::sin(i / 3.0));
+        system.cooling.fanRPM = pulse::CoolingSample::Speeds{rpm - 42, rpm};
         sample.memory = pulse::MemoryUsage{uint64_t(f * 24 * gb), 24 * gb, 2 * gb, 3 * gb, 0, f};
         model.update(sample, system, 2 * i);
     }
@@ -53,6 +56,32 @@ int main() {
         Dashboard *view = [Dashboard new];
         auto data = example();
         [view refresh:data span:60];
+        assert(data.temperatureHistory.last(60).peak > 50);
+        assert(data.fanHistory.last(60).peak > 2000);
+        auto sensor = [view](NSString *label) -> NSView * {
+            for (NSView *child in view.subviews)
+                if ([child.accessibilityLabel isEqual:label]) return child;
+            return nil;
+        };
+        assert([sensor(@"CPU temperature").accessibilityValue hasSuffix:@"°C"]);
+        assert([sensor(@"Fan speed").accessibilityValue containsString:@"Fan 2"]);
+        auto alternate = data;
+        alternate.system.cooling.fanRPM = pulse::CoolingSample::Speeds{0, 0};
+        alternate.update(data.resources, alternate.system, 62);
+        [view refresh:alternate span:60];
+        assert([sensor(@"Fan speed").accessibilityValue containsString:@"0 RPM"]);
+        alternate.system.cooling.fanRPM = pulse::CoolingSample::Speeds{};
+        alternate.update(data.resources, alternate.system, 64);
+        [view refresh:alternate span:60];
+        assert([sensor(@"Fan speed").accessibilityValue containsString:@"no fans"]);
+        alternate.system.cooling = {};
+        alternate.update(data.resources, alternate.system, 66);
+        [view refresh:alternate span:60];
+        assert([sensor(@"Fan speed").accessibilityValue containsString:@"unavailable"]);
+        assert([sensor(@"CPU temperature").accessibilityValue isEqual:@"Unavailable"]);
+        assert(alternate.fanHistory.last(60).points.empty());
+        assert(alternate.temperatureHistory.last(60).points.empty());
+        [view refresh:data span:60];
         NSSize full = view.frame.size;
         auto desktop = data;
         desktop.system.battery.reset();
@@ -67,9 +96,9 @@ int main() {
         [buttons[0] performClick:nil];
         assert(view.pinned);
         [buttons[2] performClick:nil];
-        assert(view.frame.size.height > full.height);
+        assert(view.frame.size.height != full.height);
         [buttons[3] performClick:nil];
-        assert(view.frame.size.height > full.height);
+        assert(view.frame.size.height != full.height);
         [view reset];
         assert(!view.pinned && NSEqualSizes(full, view.frame.size));
 

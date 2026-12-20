@@ -5,8 +5,9 @@
 namespace {
 constexpr CGFloat width = 380, margin = 16, gap = 12;
 constexpr CGFloat inner = width - 2 * margin, cardWidth = (inner - gap) / 2;
-constexpr CGFloat cardsY = 68, cardHeight = 148, summaryY = cardsY + cardHeight + gap;
-constexpr CGFloat detailHeight = 100, storageHeight = 62, rowHeight = 41, footerHeight = 52;
+constexpr CGFloat cardsY = 68, cardHeight = 148, coolingY = cardsY + cardHeight + gap;
+constexpr CGFloat detailHeight = 100, storageHeight = 62, rowHeight = 38, footerHeight = 50;
+constexpr CGFloat sensorHeight = 104, summaryY = coolingY + sensorHeight + gap;
 enum class Detail { none, cpu, ram };
 
 bool dark() {
@@ -113,7 +114,7 @@ double chartScale(const pulse::History::Window &window, bool cpu) {
     return cpu ? std::max(.25, std::ceil(window.peak * 4) / 4) : 1;
 }
 
-void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color, bool cpu) {
+void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color, double scale) {
     for (int i = 0; i <= 3; ++i) {
         [alpha(ink(), .085) setFill];
         NSRectFillUsingOperation(NSMakeRect(rect.origin.x, round(rect.origin.y + rect.size.height * i / 3),
@@ -122,8 +123,6 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
     const auto &data = window.points;
     if (data.empty()) return;
     const double span = std::max(.001, data.back().time - data.front().time);
-    // CPU zooms to the nearest quarter scale. RAM always spans 0 to 100%.
-    const double scale = chartScale(window, cpu);
     NSBezierPath *line = [NSBezierPath bezierPath];
     NSPoint last = NSZeroPoint;
     for (const auto &p : data) {
@@ -257,7 +256,94 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
         subtitle = [NSString stringWithFormat:@"Graph scale 0–%@", percent(chartScale(_series, self.cpu))];
     }
     text(subtitle, 15, 78, 12, NSFontWeightRegular, subtle());
-    drawGraph(_series, NSMakeRect(15, 97, cardWidth - 30, 37), accent, self.cpu);
+    drawGraph(_series, NSMakeRect(15, 97, cardWidth - 30, 37), accent, chartScale(_series, self.cpu));
+}
+@end
+
+@interface SensorCard : NSView
+@property BOOL isFan;
+- (void)update:(const pulse::Metrics &)metrics span:(NSInteger)span;
+@end
+
+@implementation SensorCard {
+    pulse::History::Window _series;
+    NSString *_reading, *_unit;
+    double _scale;
+    BOOL _peak;
+}
+
+- (BOOL)isFlipped { return YES; }
+
+- (void)update:(const pulse::Metrics &)metrics span:(NSInteger)span {
+    const auto &cooling = metrics.system.cooling;
+    _series = (self.isFan ? metrics.fanHistory : metrics.temperatureHistory).last(span);
+    _peak = cooling.hottestSensor;
+    _unit = nil;
+    _reading = @"Unavailable";
+    NSString *help = nil;
+    if (!self.isFan) {
+        _scale = std::max(10.0, std::ceil(_series.peak / 10) * 10);
+        if (cooling.cpuCelsius) {
+            _reading = [NSString stringWithFormat:@"%.1f°C", *cooling.cpuCelsius];
+            help = [NSString stringWithFormat:@"%@. Graph scale 0–%.0f°C.",
+                    _peak ? @"Hottest CPU sensor" : @"CPU die temperature", _scale];
+        } else {
+            help = @"No readable CPU temperature sensor.";
+        }
+    } else {
+        _scale = std::max(1000.0, std::ceil(_series.peak / 1000) * 1000);
+        const auto &fans = cooling.fanRPM;
+        const auto fastest = cooling.fastestFan();
+        if (fans && fans->empty()) {
+            _reading = @"Fanless";
+            help = @"This Mac has no fans.";
+        } else if (!fans) {
+            help = @"Fan sensors are unavailable.";
+        } else {
+            NSMutableArray<NSString *> *values = [NSMutableArray array];
+            NSMutableArray<NSString *> *lines = [NSMutableArray array];
+            for (const auto &rpm : *fans) {
+                NSString *speed = rpm ? [NSString stringWithFormat:@"%.0f", *rpm] : @"—";
+                [values addObject:speed];
+                [lines addObject:[NSString stringWithFormat:@"Fan %lu  ·  %@", values.count,
+                    rpm ? [speed stringByAppendingString:@" RPM"] : @"Unavailable"]];
+            }
+            if (fastest) {
+                if (*fastest == 0) {
+                    _reading = @"Off";
+                    _unit = @"0 RPM";
+                } else {
+                    _reading = values.count <= 2 ? [values componentsJoinedByString:@" / "] :
+                               [NSString stringWithFormat:@"%.0f", *fastest];
+                    _unit = @"RPM";
+                }
+                [lines addObject:[NSString stringWithFormat:@"%@  ·  0–%.0f RPM",
+                    fans->size() > 1 ? @"Fastest fan" : @"Fan speed", _scale]];
+            }
+            help = [lines componentsJoinedByString:@"\n"];
+        }
+    }
+    self.accessibilityElement = YES;
+    self.accessibilityRole = NSAccessibilityStaticTextRole;
+    self.accessibilityLabel = self.isFan ? @"Fan speed" : (_peak ? @"CPU peak temperature" : @"CPU temperature");
+    self.accessibilityValue = self.isFan ? help : _reading;
+    if (![self.toolTip isEqual:help]) self.toolTip = help;
+    self.needsDisplay = YES;
+}
+
+- (void)drawRect:(NSRect)dirty {
+    tile(self.bounds);
+    NSColor *color = self.isFan ? rgb(dark() ? 0x49D4C7 : 0x009989)
+                                : rgb(dark() ? 0xFFAC65 : 0xF07829);
+    symbol(self.isFan ? @"fanblades" : @"thermometer.medium",
+           23, 21, 14, color, NSFontWeightSemibold);
+    text(self.isFan ? @"Fan speed" : (_peak ? @"CPU peak" : @"CPU temp"),
+         39, 21, 13, NSFontWeightSemibold, ink());
+    const bool missing = _series.points.empty();
+    CGFloat size = missing ? 15 : (_reading.length > 11 ? 14 : _reading.length > 7 ? 17 : 22);
+    CGFloat w = text(_reading, 14, 46, size, NSFontWeightSemibold, missing ? subtle() : ink());
+    if (_unit) text(_unit, 20 + w, 48, 12, NSFontWeightMedium, subtle());
+    drawGraph(_series, NSMakeRect(15, 67, cardWidth - 30, 24), color, _scale);
 }
 @end
 
@@ -425,6 +511,7 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
 
 @implementation Dashboard {
     UsageCard *_cpu, *_ram;
+    SensorCard *_temperature, *_fan;
     PulseButton *_pin, *_settings, *_monitor, *_quit;
     InfoPanel *_summary, *_details;
     NSString *_chip;
@@ -459,8 +546,14 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
         _cpu.cpu = YES;
         _ram = button(UsageCard.class, NSMakeRect(margin + cardWidth + gap, cardsY, cardWidth, cardHeight),
                       nil, @"Memory usage and breakdown", @selector(toggleDetails:));
+        _temperature = [[SensorCard alloc] initWithFrame:NSMakeRect(margin, coolingY, cardWidth, sensorHeight)];
+        _fan = [[SensorCard alloc] initWithFrame:NSMakeRect(margin + cardWidth + gap, coolingY,
+                                                           cardWidth, sensorHeight)];
+        _fan.isFan = YES;
+        [self addSubview:_temperature];
+        [self addSubview:_fan];
         _summary = [[InfoPanel alloc] initWithFrame:NSZeroRect];
-        _details = [[InfoPanel alloc] initWithFrame:NSMakeRect(margin, summaryY, inner, detailHeight)];
+        _details = [[InfoPanel alloc] initWithFrame:NSMakeRect(margin, coolingY, inner, detailHeight)];
         [self addSubview:_summary];
         [self addSubview:_details];
         _monitor = button(PulseButton.class, NSMakeRect(13, 0, 137, 30), nil,
@@ -512,8 +605,22 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
     [_ram update:_metrics span:_span];
     _details.hidden = _detail == Detail::none;
     if (!_details.hidden) [_details update:_metrics detail:_detail];
-    CGFloat top = summaryY + (_details.hidden ? 0 : detailHeight + gap);
     CGFloat height = storageHeight + rowHeight * (system.battery ? 4 : 3);
+    // On a short screen, use the second row for the expanded details instead
+    // of pushing the footer past the bottom edge of the display.
+    const CGFloat extra = _details.hidden ? 0 : detailHeight + gap;
+    NSScreen *screen = self.window.screen;
+    if (!screen) screen = NSScreen.mainScreen;
+    const BOOL compact = !_details.hidden && screen &&
+        summaryY + extra + height + footerHeight + 28 > screen.visibleFrame.size.height;
+    _temperature.hidden = _fan.hidden = compact;
+    if (!compact) {
+        [_temperature setFrameOrigin:NSMakePoint(margin, coolingY + extra)];
+        [_fan setFrameOrigin:NSMakePoint(margin + cardWidth + gap, coolingY + extra)];
+        [_temperature update:_metrics span:_span];
+        [_fan update:_metrics span:_span];
+    }
+    CGFloat top = compact ? coolingY + extra : summaryY + extra;
     _summary.frame = NSMakeRect(margin, top, inner, height);
     [_summary update:_metrics detail:Detail::none];
     [_monitor setFrameOrigin:NSMakePoint(13, top + height + 11)];

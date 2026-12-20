@@ -7,6 +7,15 @@ namespace {
 NSString *percentage(std::optional<double> fraction) {
     return fraction ? [NSString stringWithFormat:@"%.0f%%", *fraction * 100] : @"—";
 }
+
+NSString *fanSpeed(const pulse::CoolingSample &cooling) {
+    if (!cooling.fanRPM) return @"—";
+    if (cooling.fanRPM->empty()) return @"Fanless";
+    auto fastest = cooling.fastestFan();
+    if (!fastest) return @"—";
+    if (*fastest > 0) return [NSString stringWithFormat:@"%.0f RPM", *fastest];
+    return @"Off";
+}
 }
 
 @interface PulseApp : NSObject <NSApplicationDelegate, NSPopoverDelegate>
@@ -78,21 +87,33 @@ NSString *percentage(std::optional<double> fraction) {
                                   _interval * NSEC_PER_SEC, NSEC_PER_MSEC * 100);
     }
     PulseDisplay mode = _preferences.display;
-    NSString *glyph = mode == PulseDisplayMemory ? @"memorychip" : @"waveform.path.ecg";
+    NSString *glyph = @"waveform.path.ecg";
+    CGFloat length = 70;
+    switch (mode) {
+        case PulseDisplayCPU: break;
+        case PulseDisplayMemory: glyph = @"memorychip"; break;
+        case PulseDisplayBoth: length = 143; break;
+        case PulseDisplayIcon: length = NSSquareStatusItemLength; break;
+        case PulseDisplayTemperature: glyph = @"flame.fill"; length = 76; break;
+        case PulseDisplayFan: glyph = @"fanblades"; length = 104; break;
+    }
     NSImage *image = [NSImage imageWithSystemSymbolName:glyph accessibilityDescription:@"Pulse"];
     image = [image imageWithSymbolConfiguration:
              [NSImageSymbolConfiguration configurationWithPointSize:14 weight:NSFontWeightMedium]];
     _item.button.image = mode == PulseDisplayBoth ? nil : image;
     _item.button.imagePosition = mode == PulseDisplayIcon ? NSImageOnly : NSImageLeading;
-    _item.length = mode == PulseDisplayIcon ? NSSquareStatusItemLength :
-                   mode == PulseDisplayBoth ? 143 : 70;
+    _item.length = length;
     [self refresh];
 }
 
 - (void)refresh {
     const auto &resources = _metrics.resources;
+    const auto &cooling = _metrics.system.cooling;
     NSString *cpu = percentage(resources.cpuFraction);
     NSString *ram = resources.memory ? percentage(resources.memory->fraction) : @"—";
+    NSString *temperature = cooling.cpuCelsius
+        ? [NSString stringWithFormat:@"%.0f°C", *cooling.cpuCelsius] : @"—";
+    NSString *fan = fanSpeed(cooling);
     NSString *title = @"";
     switch (_preferences.display) {
         case PulseDisplayCPU: title = cpu; break;
@@ -100,9 +121,15 @@ NSString *percentage(std::optional<double> fraction) {
         case PulseDisplayBoth:
             title = [NSString stringWithFormat:@"CPU %@  RAM %@", cpu, ram]; break;
         case PulseDisplayIcon: break;
+        case PulseDisplayTemperature: title = temperature; break;
+        case PulseDisplayFan: title = fan; break;
     }
     if (![_item.button.title isEqual:title]) _item.button.title = title;
-    NSString *description = [NSString stringWithFormat:@"Pulse  ·  CPU %@  ·  Memory %@", cpu, ram];
+    NSString *fanInfo = cooling.fanRPM && cooling.fanRPM->empty() ? fan :
+        [NSString stringWithFormat:@"%@ %@", cooling.fanRPM && cooling.fanRPM->size() > 1
+            ? @"Fastest fan" : @"Fan", fan];
+    NSString *description = [NSString stringWithFormat:
+        @"Pulse  ·  CPU %@  ·  Memory %@\nCPU temperature %@  ·  %@", cpu, ram, temperature, fanInfo];
     if (![_item.button.toolTip isEqual:description]) {
         _item.button.toolTip = description;
         _item.button.accessibilityLabel = description;

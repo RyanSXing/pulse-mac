@@ -11,12 +11,16 @@ struct Metrics {
     SystemSample system;
     History cpuHistory;
     History ramHistory;
+    History temperatureHistory;
+    History fanHistory;
 
     void update(const ResourceSample &resourceSample, const SystemSample &systemSample, double now) {
         resources = resourceSample;
         system = systemSample;
         cpuHistory.record(now, resources.cpuFraction);
         ramHistory.record(now, resources.memory ? std::optional(resources.memory->fraction) : std::nullopt);
+        temperatureHistory.record(now, system.cooling.cpuCelsius);
+        fanHistory.record(now, system.cooling.fastestFan());
     }
 };
 }

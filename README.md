@@ -1,9 +1,9 @@
 # Pulse
 
-Pulse puts live CPU and memory usage in the Mac menu bar. Click the waveform to see recent activity, disk usage, network speeds, battery status, thermal pressure and uptime.
+Pulse puts CPU usage, memory, CPU temperature or fan speed in the Mac menu bar. Click the menu bar item to see live graphs, disk usage, network speeds, battery status, thermal pressure and uptime.
 
 <p>
-  <img src="Docs/light.png" width="350" alt="Pulse in light mode with CPU and memory graphs and system readings">
+  <img src="Docs/light.png" width="350" alt="Pulse in light mode with CPU, memory, temperature and fan speed graphs">
   <img src="Docs/dark.png" width="350" alt="Pulse in dark mode with the same example data">
 </p>
 
@@ -26,8 +26,10 @@ The build creates a locally signed app for your Mac. You can move `Pulse.app` to
 
 - **CPU** shows the share of all logical CPU time spent working. Click it for per-core bars. Hover to see the graph scale, which adjusts in 25-point increments to keep small changes visible.
 - **Memory** shows estimated RAM in use. Click it for wired memory, compressed memory and swap. The graph uses a fixed 0–100% scale.
+- **CPU temp** shows the current CPU die temperature in degrees Celsius. **CPU peak** appears if Pulse uses the hottest sensor instead of the average.
+- **Fan speed** shows both RPM readings on a two-fan Mac. Hover for individual fan numbers. The graph and menu bar track the fastest reported fan. **Off** means every detected fan reported zero RPM. A missing reading is never treated as zero.
 - **Pin** keeps the dashboard open while you work. Click the menu bar item again to dismiss it.
-- **Settings** lets you show CPU, memory, both, or the icon alone. Choose a refresh interval of 1, 2 or 5 seconds and a history window of 1 or 5 minutes. Open at Login is opt-in.
+- **Settings → Menu Bar Display** lets you choose CPU, memory, both, CPU temperature, fan speed or just the icon. Choose a refresh interval of 1, 2 or 5 seconds and a history window of 1 or 5 minutes. Open at Login is opt-in.
 - **Activity Monitor** opens Apple's per-process view.
 
 ## How the readings work
@@ -41,8 +43,12 @@ Pulse uses C++20 for the sampling calculations and history, with Objective-C++ f
 | Storage | The volume containing your home directory. Available space includes reclaimable capacity when macOS reports it. Rechecked every 30 seconds. |
 | Network | Byte counter changes on active Wi-Fi and Ethernet interfaces. Loopback, virtual bridges and VPN tunnels are excluded to avoid duplicate traffic. |
 | Battery | The internal battery, when present. Checked at most every five seconds. |
-| Thermal pressure | macOS reports nominal, fair, serious or critical. Pulse does not read individual temperature sensors or change fan settings. |
+| CPU temperature | The controller's [CPU die average](https://github.com/oshi/oshi/pull/3535) (`TCMb`), then the hottest CPU sensor (`TCMz`) or the CPU diode (`TC0D`) if needed. |
+| Fan speed | The [fan count and actual speed sensors](https://github.com/sebhildebrandt/macos-smc/blob/main/docs/smc-keys.md#fan-keys) (`FNum`, `F0Ac`, `F1Ac`, etc.). |
+| Thermal pressure | The separate macOS assessment of thermal conditions, ranging from nominal to critical. |
 | Uptime | Time since the last boot, including sleep when boot time is available. |
+
+Pulse reads the AppleSMC service through IOKit without an administrator helper. These sensor keys are undocumented and availability varies by model and macOS version. Pulse shows **Unavailable** for an unreadable sensor and **Fanless** when the controller reports no fans. It never changes fan settings.
 
 ## Tests
 

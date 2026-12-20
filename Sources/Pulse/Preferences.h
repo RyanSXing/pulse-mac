@@ -6,7 +6,9 @@ typedef NS_ENUM(NSInteger, PulseDisplay) {
     PulseDisplayCPU,
     PulseDisplayMemory,
     PulseDisplayBoth,
-    PulseDisplayIcon
+    PulseDisplayIcon,
+    PulseDisplayTemperature,
+    PulseDisplayFan
 };
 
 @interface Preferences : NSObject
