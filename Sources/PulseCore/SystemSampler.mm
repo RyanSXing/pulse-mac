@@ -146,7 +146,7 @@ SystemSample SystemSampler::sample() {
             battery = readBattery();
             nextPowerCheck = now + 5;
         }
-        return {disk, rate, battery, readUptime(), readThermalState(), chipName};
+        return {disk, rate, battery, readUptime(), readThermalState(), chipName, cooling.sample(now)};
     }
 }
 

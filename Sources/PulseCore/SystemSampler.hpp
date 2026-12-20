@@ -1,5 +1,7 @@
 #pragma once
 
+#include "CoolingSampler.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -27,6 +29,7 @@ struct SystemSample {
     double uptime = 0;
     std::string thermalState;
     std::string chipName;
+    CoolingSample cooling;
 };
 
 namespace detail {
@@ -54,6 +57,7 @@ public:
 
 private:
     detail::NetworkTracker network;
+    CoolingSampler cooling;
     std::optional<DiskUsage> disk;
     std::optional<BatteryStatus> battery;
     double nextDiskCheck = 0;
