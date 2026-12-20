@@ -1,4 +1,5 @@
 #import "Dashboard.h"
+#import "MenuBar.h"
 #import "Preferences.h"
 
 #include <ctime>
@@ -92,16 +93,24 @@ NSString *fanSpeed(const pulse::CoolingSample &cooling) {
     switch (mode) {
         case PulseDisplayCPU: break;
         case PulseDisplayMemory: glyph = @"memorychip"; break;
-        case PulseDisplayBoth: length = 143; break;
+        case PulseDisplayBoth:
+        case PulseDisplaySummary:
+            glyph = nil;
+            length = pulse::combinedWidth(_item.button.font, mode == PulseDisplaySummary);
+            break;
         case PulseDisplayIcon: length = NSSquareStatusItemLength; break;
         case PulseDisplayTemperature: glyph = @"flame.fill"; length = 76; break;
         case PulseDisplayFan: glyph = @"fanblades"; length = 104; break;
     }
-    NSImage *image = [NSImage imageWithSystemSymbolName:glyph accessibilityDescription:@"Pulse"];
-    image = [image imageWithSymbolConfiguration:
-             [NSImageSymbolConfiguration configurationWithPointSize:14 weight:NSFontWeightMedium]];
-    _item.button.image = mode == PulseDisplayBoth ? nil : image;
-    _item.button.imagePosition = mode == PulseDisplayIcon ? NSImageOnly : NSImageLeading;
+    if (glyph) {
+        NSImage *image = [NSImage imageWithSystemSymbolName:glyph accessibilityDescription:@"Pulse"];
+        _item.button.image = [image imageWithSymbolConfiguration:
+            [NSImageSymbolConfiguration configurationWithPointSize:14 weight:NSFontWeightMedium]];
+        _item.button.imagePosition = mode == PulseDisplayIcon ? NSImageOnly : NSImageLeading;
+    } else {
+        _item.button.image = nil;
+        _item.button.imagePosition = NSNoImage;
+    }
     _item.length = length;
     [self refresh];
 }
@@ -118,8 +127,8 @@ NSString *fanSpeed(const pulse::CoolingSample &cooling) {
     switch (_preferences.display) {
         case PulseDisplayCPU: title = cpu; break;
         case PulseDisplayMemory: title = ram; break;
-        case PulseDisplayBoth:
-            title = [NSString stringWithFormat:@"CPU %@  RAM %@", cpu, ram]; break;
+        case PulseDisplayBoth: title = pulse::combinedTitle(cpu, ram); break;
+        case PulseDisplaySummary: title = pulse::combinedTitle(cpu, ram, temperature); break;
         case PulseDisplayIcon: break;
         case PulseDisplayTemperature: title = temperature; break;
         case PulseDisplayFan: title = fan; break;

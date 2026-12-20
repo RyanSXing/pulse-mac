@@ -53,7 +53,7 @@ run: all
 	open $(APP)
 
 .PHONY: test-ui
-.build/DashboardTests: Tests/DashboardTests.mm .build/Dashboard.o .build/CoolingSampler.o Resources/Pulse.png
+.build/DashboardTests: Tests/DashboardTests.mm Sources/Pulse/MenuBar.h .build/Dashboard.o .build/CoolingSampler.o Resources/Pulse.png
 	cp Resources/Pulse.png .build/
 	$(CXX) $(CXXFLAGS) $(OBJCFLAGS) -ISources/Pulse $< .build/Dashboard.o .build/CoolingSampler.o -framework AppKit -framework IOKit -o $@
 

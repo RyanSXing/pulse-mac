@@ -20,7 +20,7 @@ struct Choice {
 
 - (PulseDisplay)display {
     NSInteger value = [NSUserDefaults.standardUserDefaults integerForKey:displayKey];
-    return value >= PulseDisplayCPU && value <= PulseDisplayFan
+    return value >= PulseDisplayCPU && value <= PulseDisplaySummary
         ? static_cast<PulseDisplay>(value) : PulseDisplayCPU;
 }
 
@@ -88,7 +88,9 @@ struct Choice {
     };
     addChoices(@"Menu Bar Display", @"menubar.rectangle", displayKey, self.display,
                {{PulseDisplayCPU, @"CPU"}, {PulseDisplayMemory, @"Memory"},
-                {PulseDisplayBoth, @"CPU and Memory"}, {PulseDisplayTemperature, @"CPU Temperature"},
+                {PulseDisplayBoth, @"CPU and Memory"},
+                {PulseDisplaySummary, @"CPU, RAM & Temp"},
+                {PulseDisplayTemperature, @"CPU Temperature"},
                 {PulseDisplayFan, @"Fan Speed"}, {PulseDisplayIcon, @"Icon Only"}});
     addChoices(@"Refresh Interval", @"arrow.clockwise", intervalKey, self.interval,
                {{1, @"1 Second"}, {2, @"2 Seconds"}, {5, @"5 Seconds"}});

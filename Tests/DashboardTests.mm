@@ -1,7 +1,27 @@
 #import "Dashboard.h"
+#import "MenuBar.h"
 
 #include <cassert>
 #include <cmath>
+
+static void testMenuBar() {
+    NSFont *font = [NSFont monospacedDigitSystemFontOfSize:12.5 weight:NSFontWeightMedium];
+    assert([pulse::combinedTitle(@"12%", @"70%") isEqual:@"CPU 12%  RAM 70%"]);
+    assert([pulse::combinedTitle(@"12%", @"70%", @"62°C") isEqual:@"CPU 12%  RAM 70%  62°C"]);
+    assert([pulse::combinedTitle(@"—", @"70%", @"—") isEqual:@"CPU —  RAM 70%  —"]);
+    const CGFloat width = pulse::combinedWidth(font, true);
+    assert(width > pulse::combinedWidth(font, false));
+    NSStatusBarButton *button = [[NSStatusBarButton alloc] initWithFrame:NSMakeRect(0, 0, width, 24)];
+    button.font = font;
+    button.bordered = NO;
+    button.imagePosition = NSNoImage;
+    for (NSString *title in @[pulse::combinedTitle(@"100%", @"100%", @"130°C"),
+                              pulse::combinedTitle(@"9%", @"40%", @"55°C"),
+                              pulse::combinedTitle(@"—", @"—", @"—")]) {
+        button.title = title;
+        assert(button.cell.cellSize.width > 0 && button.cell.cellSize.width <= width);
+    }
+}
 
 // Render only the app's own views with fixed example data. No live samples, screen
 // capture, or changes to the user's appearance or login settings are involved.
@@ -53,6 +73,7 @@ static void render(NSView *view, NSAppearanceName appearance, NSString *filename
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        testMenuBar();
         Dashboard *view = [Dashboard new];
         auto data = example();
         [view refresh:data span:60];
