@@ -47,3 +47,11 @@ test: .build/ResourceSamplerTests .build/SystemSamplerTests .build/HistoryTests
 
 run: all
 	open $(APP)
+
+.PHONY: test-ui
+.build/DashboardTests: Tests/DashboardTests.mm .build/Dashboard.o Resources/Pulse.png
+	cp Resources/Pulse.png .build/
+	$(CXX) $(CXXFLAGS) $(OBJCFLAGS) -ISources/Pulse $< .build/Dashboard.o -framework AppKit -o $@
+
+test-ui: .build/DashboardTests
+	.build/DashboardTests
