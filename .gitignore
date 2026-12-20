@@ -1,0 +1,4 @@
+.build/
+Pulse.app/
+.DS_Store
+xcuserdata/
