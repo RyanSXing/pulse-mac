@@ -1,4 +1,4 @@
-// Run `swift Scripts/MakeIcon.swift` from the project root to regenerate both icons.
+// Run `swift Scripts/MakeIcon.swift` from the project root to regenerate the Finder icon.
 import AppKit
 
 func color(_ rgb: Int, _ alpha: CGFloat = 1) -> NSColor {
@@ -96,7 +96,6 @@ for size in [16, 32, 128, 256, 512] {
         let suffix = scale == 2 ? "@2x" : ""
         let data = render(pixels: size * scale)
         try data.write(to: iconset.appendingPathComponent("icon_\(size)x\(size)\(suffix).png"))
-        if size * scale == 128 { try data.write(to: resources.appendingPathComponent("Pulse.png")) }
     }
 }
 let iconutil = Process()

@@ -24,6 +24,7 @@ NSString *fanSpeed(const pulse::CoolingSample &cooling) {
 
 @implementation PulseApp {
     NSStatusItem *_item;
+    NSArray<NSString *> *_lastCombinedReadings;
     NSPopover *_popover;
     Dashboard *_dashboard;
     Preferences *_preferences;
@@ -88,7 +89,7 @@ NSString *fanSpeed(const pulse::CoolingSample &cooling) {
                                   _interval * NSEC_PER_SEC, NSEC_PER_MSEC * 100);
     }
     PulseDisplay mode = _preferences.display;
-    NSString *glyph = @"waveform.path.ecg";
+    NSString *glyph = @"cpu";
     CGFloat length = 70;
     switch (mode) {
         case PulseDisplayCPU: break;
@@ -96,20 +97,21 @@ NSString *fanSpeed(const pulse::CoolingSample &cooling) {
         case PulseDisplayBoth:
         case PulseDisplaySummary:
             glyph = nil;
-            length = pulse::combinedWidth(_item.button.font, mode == PulseDisplaySummary);
+            length = NSVariableStatusItemLength;
             break;
         case PulseDisplayIcon: length = NSSquareStatusItemLength; break;
         case PulseDisplayTemperature: glyph = @"flame.fill"; length = 76; break;
         case PulseDisplayFan: glyph = @"fanblades"; length = 104; break;
     }
+    _lastCombinedReadings = nil;
     if (glyph) {
-        NSImage *image = [NSImage imageWithSystemSymbolName:glyph accessibilityDescription:@"Pulse"];
+        NSImage *image = [NSImage imageWithSystemSymbolName:glyph accessibilityDescription:nil];
         _item.button.image = [image imageWithSymbolConfiguration:
             [NSImageSymbolConfiguration configurationWithPointSize:14 weight:NSFontWeightMedium]];
         _item.button.imagePosition = mode == PulseDisplayIcon ? NSImageOnly : NSImageLeading;
     } else {
-        _item.button.image = nil;
-        _item.button.imagePosition = NSNoImage;
+        _item.button.title = @"";
+        _item.button.imagePosition = NSImageOnly;
     }
     _item.length = length;
     [self refresh];
@@ -124,11 +126,20 @@ NSString *fanSpeed(const pulse::CoolingSample &cooling) {
         ? [NSString stringWithFormat:@"%.0f°C", *cooling.cpuCelsius] : @"—";
     NSString *fan = fanSpeed(cooling);
     NSString *title = @"";
-    switch (_preferences.display) {
+    const PulseDisplay mode = _preferences.display;
+    switch (mode) {
         case PulseDisplayCPU: title = cpu; break;
         case PulseDisplayMemory: title = ram; break;
-        case PulseDisplayBoth: title = pulse::combinedTitle(cpu, ram); break;
-        case PulseDisplaySummary: title = pulse::combinedTitle(cpu, ram, temperature); break;
+        case PulseDisplayBoth:
+        case PulseDisplaySummary: {
+            const bool showTemp = mode == PulseDisplaySummary;
+            NSArray *readings = showTemp ? @[cpu, ram, temperature] : @[cpu, ram];
+            if (![_lastCombinedReadings isEqualToArray:readings]) {
+                _lastCombinedReadings = readings;
+                _item.button.image = pulse::combinedImage(_item.button.font, cpu, ram, showTemp ? temperature : nil);
+            }
+            break;
+        }
         case PulseDisplayIcon: break;
         case PulseDisplayTemperature: title = temperature; break;
         case PulseDisplayFan: title = fan; break;
@@ -138,7 +149,7 @@ NSString *fanSpeed(const pulse::CoolingSample &cooling) {
         [NSString stringWithFormat:@"%@ %@", cooling.fanRPM && cooling.fanRPM->size() > 1
             ? @"Fastest fan" : @"Fan", fan];
     NSString *description = [NSString stringWithFormat:
-        @"Pulse  ·  CPU %@  ·  Memory %@\nCPU temperature %@  ·  %@", cpu, ram, temperature, fanInfo];
+        @"CPU %@  ·  Memory %@\nCPU temperature %@  ·  %@", cpu, ram, temperature, fanInfo];
     if (![_item.button.toolTip isEqual:description]) {
         _item.button.toolTip = description;
         _item.button.accessibilityLabel = description;

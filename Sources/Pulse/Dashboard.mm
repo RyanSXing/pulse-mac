@@ -5,7 +5,7 @@
 namespace {
 constexpr CGFloat width = 380, margin = 16, gap = 12;
 constexpr CGFloat inner = width - 2 * margin, cardWidth = (inner - gap) / 2;
-constexpr CGFloat cardsY = 68, cardHeight = 148, coolingY = cardsY + cardHeight + gap;
+constexpr CGFloat cardsY = 48, cardHeight = 148, coolingY = cardsY + cardHeight + gap;
 constexpr CGFloat detailHeight = 100, storageHeight = 62, rowHeight = 38, footerHeight = 50;
 constexpr CGFloat sensorHeight = 104, summaryY = coolingY + sensorHeight + gap;
 enum class Detail { none, cpu, ram };
@@ -515,7 +515,6 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
     PulseButton *_pin, *_settings, *_monitor, *_quit;
     InfoPanel *_summary, *_details;
     NSString *_chip;
-    NSImage *_icon;
     Detail _detail;
     pulse::Metrics _metrics;
     NSInteger _span;
@@ -525,8 +524,6 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
 
 - (instancetype)init {
     if ((self = [super initWithFrame:NSMakeRect(0, 0, width, 506)])) {
-        _icon = [[NSImage alloc] initWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"Pulse"
-                                                                           withExtension:@"png"]];
         auto button = [self](Class cls, NSRect rect, NSString *glyph, NSString *help, SEL action) -> id {
             PulseButton *item = [[cls alloc] initWithFrame:rect];
             item.target = self;
@@ -537,9 +534,10 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
             [self addSubview:item];
             return item;
         };
-        _pin = button(PulseButton.class, NSMakeRect(width - 84, 18, 32, 32), @"pin",
-                      @"Keep Pulse open", @selector(pin:));
-        _settings = button(PulseButton.class, NSMakeRect(width - 48, 18, 32, 32), @"gearshape",
+        constexpr CGFloat buttonY = (cardsY - 32) / 2;
+        _pin = button(PulseButton.class, NSMakeRect(width - 84, buttonY, 32, 32), @"pin",
+                      @"Keep open", @selector(pin:));
+        _settings = button(PulseButton.class, NSMakeRect(width - 48, buttonY, 32, 32), @"gearshape",
                            @"Settings", @selector(settings:));
         _cpu = button(UsageCard.class, NSMakeRect(margin, cardsY, cardWidth, cardHeight), nil,
                       @"CPU usage and per-core details", @selector(toggleDetails:));
@@ -560,7 +558,7 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
                           @"Open Activity Monitor", @selector(monitor:));
         _monitor.title = @"Activity Monitor";
         _quit = button(PulseButton.class, NSMakeRect(width - 84, 0, 71, 30), nil,
-                       @"Quit Pulse", @selector(quit:));
+                       @"Quit", @selector(quit:));
         _quit.title = @"Quit";
         _quit.keyEquivalent = @"q";
         _settings.keyEquivalent = @",";
@@ -577,10 +575,9 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
                                                    endingColor:alpha(blue(), 0)];
     [wash drawInRect:NSMakeRect(0, 0, width, 172) angle:90];
     if (NSMinY(dirty) >= cardsY) return;
-    [_icon drawInRect:NSMakeRect(12, 10, 48, 48) fromRect:NSZeroRect
-            operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
-    text(@"Pulse", 64, 24, 18, NSFontWeightBold, ink());
-    text(_chip, 64, 45, 12, NSFontWeightRegular, subtle(), false, width - 155);
+    constexpr CGFloat chipX = margin + 4;
+    text(_chip, chipX, cardsY / 2, 13, NSFontWeightMedium, subtle(), false,
+         NSMinX(_pin.frame) - chipX - gap);
 }
 
 - (void)refresh:(const pulse::Metrics &)metrics span:(NSInteger)span {
@@ -643,7 +640,7 @@ void drawGraph(const pulse::History::Window &window, NSRect rect, NSColor *color
 - (void)pin:(PulseButton *)sender {
     sender.active = !sender.active;
     sender.glyph = sender.active ? @"pin.fill" : @"pin";
-    sender.toolTip = sender.active ? @"Unpin Pulse" : @"Keep Pulse open";
+    sender.toolTip = sender.active ? @"Unpin" : @"Keep open";
     sender.accessibilityLabel = sender.toolTip;
     sender.needsDisplay = YES;
     if (self.onPin) self.onPin(sender.active);

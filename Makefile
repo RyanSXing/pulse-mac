@@ -9,10 +9,10 @@ OBJECTS := .build/ResourceSampler.o .build/SystemSampler.o .build/CoolingSampler
 .PHONY: all run test
 all: $(BIN)
 
-$(BIN): $(OBJECTS) Resources/Info.plist Resources/Pulse.icns Resources/Pulse.png
+$(BIN): $(OBJECTS) Resources/Info.plist Resources/Pulse.icns
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp Resources/Info.plist $(APP)/Contents/
-	cp Resources/Pulse.icns Resources/Pulse.png $(APP)/Contents/Resources/
+	cp Resources/Pulse.icns $(APP)/Contents/Resources/
 	$(CXX) $(CXXFLAGS) $(OBJECTS) $(FRAMEWORKS) -o $@
 	codesign --force --sign - --timestamp=none $(APP)
 	codesign --verify --strict $(APP)
@@ -53,8 +53,7 @@ run: all
 	open $(APP)
 
 .PHONY: test-ui
-.build/DashboardTests: Tests/DashboardTests.mm Sources/Pulse/MenuBar.h .build/Dashboard.o .build/CoolingSampler.o Resources/Pulse.png
-	cp Resources/Pulse.png .build/
+.build/DashboardTests: Tests/DashboardTests.mm Sources/Pulse/MenuBar.h .build/Dashboard.o .build/CoolingSampler.o
 	$(CXX) $(CXXFLAGS) $(OBJCFLAGS) -ISources/Pulse $< .build/Dashboard.o .build/CoolingSampler.o -framework AppKit -framework IOKit -o $@
 
 test-ui: .build/DashboardTests

@@ -2,6 +2,11 @@
 
 Pulse puts CPU usage, memory, CPU temperature or fan speed in the Mac menu bar. Click the menu bar item to see live graphs, disk usage, network speeds, battery status, thermal pressure and uptime.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Docs/menu-dark.png">
+  <img src="Docs/menu-light.png" width="154" alt="Processor icon with 12% usage, memory chip with 70% usage and CPU temperature of 62°C">
+</picture>
+
 <p>
   <img src="Docs/light.png" width="350" alt="Pulse in light mode with CPU, memory, temperature and fan speed graphs">
   <img src="Docs/dark.png" width="350" alt="Pulse in dark mode with the same example data">
@@ -29,7 +34,7 @@ The build creates a locally signed app for your Mac. You can move `Pulse.app` to
 - **CPU temp** shows the current CPU die temperature in degrees Celsius. **CPU peak** appears if Pulse uses the hottest sensor instead of the average.
 - **Fan speed** shows both RPM readings on a two-fan Mac. Hover for individual fan numbers. The graph and menu bar track the fastest reported fan. **Off** means every detected fan reported zero RPM. A missing reading is never treated as zero.
 - **Pin** keeps the dashboard open while you work. Click the menu bar item again to dismiss it.
-- **Settings → Menu Bar Display → CPU, RAM & Temp** shows all three readings together, such as `CPU 12%  RAM 70%  62°C`. You can also choose CPU and memory together, a single reading including fan speed, or just the icon.
+- **Settings → Menu Bar Display → CPU, RAM & Temp** shows a processor icon with CPU usage, a memory chip with RAM usage, and CPU temperature in °C. Hover over the menu bar item for the full labels. You can also choose CPU and memory together, a single reading including fan speed, or just the processor icon.
 - **Refresh Interval** sets updates to every 1, 2 or 5 seconds. **Graph History** lets you choose 1 or 5 minutes. Open at Login is opt-in.
 - **Activity Monitor** opens Apple's per-process view.
 
@@ -58,4 +63,4 @@ make test
 make test-ui
 ```
 
-The first command checks sampler calculations, live counters and history. The second needs a logged-in Mac desktop. It exercises the dashboard offscreen and writes light and dark previews to `.build/`. The optional Swift script in `Scripts/` regenerates the icon artwork. Building and running Pulse only requires the checked-in icons.
+The first command checks sampler calculations, live counters and history. The second needs a logged-in Mac desktop. It exercises the menu bar and dashboard offscreen and writes light and dark previews to `.build/`. The optional Swift script in `Scripts/` regenerates the Finder icon. The build uses the checked-in icon.

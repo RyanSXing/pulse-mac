@@ -4,25 +4,6 @@
 #include <cassert>
 #include <cmath>
 
-static void testMenuBar() {
-    NSFont *font = [NSFont monospacedDigitSystemFontOfSize:12.5 weight:NSFontWeightMedium];
-    assert([pulse::combinedTitle(@"12%", @"70%") isEqual:@"CPU 12%  RAM 70%"]);
-    assert([pulse::combinedTitle(@"12%", @"70%", @"62°C") isEqual:@"CPU 12%  RAM 70%  62°C"]);
-    assert([pulse::combinedTitle(@"—", @"70%", @"—") isEqual:@"CPU —  RAM 70%  —"]);
-    const CGFloat width = pulse::combinedWidth(font, true);
-    assert(width > pulse::combinedWidth(font, false));
-    NSStatusBarButton *button = [[NSStatusBarButton alloc] initWithFrame:NSMakeRect(0, 0, width, 24)];
-    button.font = font;
-    button.bordered = NO;
-    button.imagePosition = NSNoImage;
-    for (NSString *title in @[pulse::combinedTitle(@"100%", @"100%", @"130°C"),
-                              pulse::combinedTitle(@"9%", @"40%", @"55°C"),
-                              pulse::combinedTitle(@"—", @"—", @"—")]) {
-        button.title = title;
-        assert(button.cell.cellSize.width > 0 && button.cell.cellSize.width <= width);
-    }
-}
-
 // Render only the app's own views with fixed example data. No live samples, screen
 // capture, or changes to the user's appearance or login settings are involved.
 static pulse::Metrics example() {
@@ -66,8 +47,45 @@ static void render(NSView *view, NSAppearanceName appearance, NSString *filename
     NSBitmapImageRep *bitmap = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:bitmap];
     NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-    assert(png.length > 5000);
+    assert(png.length > 1000);
     assert([png writeToFile:filename atomically:YES]);
+}
+
+static void testMenuBar() {
+    NSFont *font = [NSFont monospacedDigitSystemFontOfSize:12.5 weight:NSFontWeightMedium];
+    NSImage *pair = pulse::combinedImage(font, @"12%", @"70%");
+    NSImage *summary = pulse::combinedImage(font, @"12%", @"70%", @"62°C");
+    NSImage *threeDigits = pulse::combinedImage(font, @"100%", @"100%", @"130°C");
+    NSImage *waiting = pulse::combinedImage(font, @"—", @"—", @"—");
+    NSImage *singleDigit = pulse::combinedImage(font, @"9%", @"75%", @"53°C");
+    assert(pair.size.width < summary.size.width);
+    assert(singleDigit.size.width == summary.size.width);
+    assert(waiting.size.width == summary.size.width);
+    assert(threeDigits.size.width > summary.size.width);
+    const CGFloat previous = std::ceil([@"CPU 100%  RAM 100%  130°C"
+        sizeWithAttributes:@{NSFontAttributeName:font}].width) + 16;
+    NSStatusBarButton *button = [[NSStatusBarButton alloc] initWithFrame:NSMakeRect(0, 0, 0, 24)];
+    button.font = font;
+    button.title = @"";
+    button.bordered = NO;
+    button.imagePosition = NSImageOnly;
+    for (NSImage *image in @[pair, waiting, threeDigits, singleDigit, summary]) {
+        assert(image.isTemplate && image.size.height <= 22);
+        button.image = image;
+        assert(button.cell.cellSize.width >= image.size.width);
+        assert(button.cell.cellSize.width < previous);
+    }
+    NSLog(@"Combined status button %.0f points, previous width %.0f", button.cell.cellSize.width, previous);
+
+    NSRect frame = NSMakeRect(0, 0, button.cell.cellSize.width + 16, 28);
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:frame
+        styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+    NSView *back = [[PreviewBackground alloc] initWithFrame:frame];
+    window.contentView = back;
+    button.frame = NSInsetRect(frame, 8, 2);
+    [back addSubview:button];
+    render(back, NSAppearanceNameAqua, @".build/menu-light.png");
+    render(back, NSAppearanceNameDarkAqua, @".build/menu-dark.png");
 }
 
 int main() {
